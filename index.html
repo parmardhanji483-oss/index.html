@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cabin Chaos — Playable Prototype</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      padding: 12px;
+    }
+    .hud {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      background: #1e293b;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      font-size: 14px;
+    }
+    .stat strong { color: #38bdf8; }
+    canvas {
+      background: #1e293b;
+      border: 2px solid #475569;
+      border-radius: 12px;
+      max-width: 100%;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    .controls-bar {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="stat">Hull: <strong id="hullText">100%</strong></div>
+    <div class="stat">Flight: <strong id="progressText">0%</strong></div>
+    <div class="stat">Cash: <strong id="cashText">$0</strong></div>
+    <div class="stat">Alert: <strong id="alertText">Smooth Flight</strong></div>
+  </div>
+
+  <canvas id="gameCanvas" width="760" height="420"></canvas>
+
+  <div class="controls-bar">
+    <div>Move: <b>WASD / Arrows</b> | Interact (Serve / Repair / Eject): <b>Space / E</b></div>
+    <button id="restartBtn">Restart Flight</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const hullText = document.getElementById("hullText");
+    const progressText = document.getElementById("progressText");
+    const cashText = document.getElementById("cashText");
+    const alertText = document.getElementById("alertText");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const keys = {};
+    window.addEventListener("keydown", (e) => {
+      keys[e.key.toLowerCase()] = true;
+      if ([" ", "e"].includes(e.key.toLowerCase())) handleInteract();
+    });
+    window.addEventListener("keyup", (e) => keys[e.key.toLowerCase()] = false);
+
+    let state;
+
+    function initGame() {
+      state = {
+        hull: 100,
+        flightTime: 0,
+        maxFlightTime: 60,
+        cash: 0,
+        iceOnWing: false,
+        hazardActive: false,
+        gameOver: false,
+        won: false,
+        eventTimer: 0,
+        statusMsg: "Smooth Flight",
+        player: { x: 380, y: 210, r: 16, speed: 210 },
+        repairZone: { x: 110, y: 80, r: 28 },
+        ejectDoor: { x: 650, y: 340, r: 30 },
+        passengers: [
+          { id: 1, x: 230, y: 150, anger: 20, angryMode: false },
+          { id: 2, x: 380, y: 150, anger: 35, angryMode: false },
+          { id: 3, x: 530, y: 150, anger: 10, angryMode: false },
+          { id: 4, x: 230, y: 280, anger: 45, angryMode: false },
+          { id: 5, x: 530, y: 280, anger: 25, angryMode: false }
+        ]
+      };
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function handleInteract() {
+      if (state.gameOver || state.won) return;
+
+      if (dist(state.player, state.repairZone) < 48) {
+        if (state.iceOnWing || state.hazardActive || state.hull < 100) {
+          state.iceOnWing = false;
+          state.hazardActive = false;
+          state.hull = Math.min(100, state.hull + 20);
+          state.cash += 15;
+          state.statusMsg = "Fixed damage & cleared wing ice!";
+          return;
+        }
+      }
+
+      for (let i = state.passengers.length - 1; i >= 0; i--) {
+        const p = state.passengers[i];
+        if (dist(state.player, p) < 42) {
+          if (p.angryMode && dist(state.player, state.ejectDoor) < 95) {
+            state.passengers.splice(i, 1);
+            state.cash += 30;
+            state.statusMsg = "Troublemaker ejected safely! +$30";
+            return;
+          } else {
+            p.anger = 0;
+            p.angryMode = false;
+            state.cash += 20;
+            state.statusMsg = "Passenger served! +$20";
+            return;
+          }
+        }
+      }
+    }
+
+    function triggerChaosEvent() {
+      const roll = Math.floor(Math.random() * 3);
+      if (roll === 0) {
+        state.hull -= 14;
+        state.hazardActive = true;
+        state.statusMsg = "BIRD STRIKE! Go to Repair Station!";
+      } else if (roll === 1) {
+        state.iceOnWing = true;
+        state.statusMsg = "WING ICE! Hull draining — fix at Repair!";
+      } else {
+        const normalPass = state.passengers.filter(p => !p.angryMode);
+        if (normalPass.length > 0) {
+          const target = normalPass[Math.floor(Math.random() * normalPass.length)];
+          target.anger = 100;
+          target.angryMode = true;
+          state.statusMsg = "Angry passenger! Serve food or bring near Eject Door!";
+        }
+      }
+    }
+
+    function update(dt) {
+      if (state.gameOver || state.won) return;
+
+      let dx = 0, dy = 0;
+      if (keys["w"] || keys["arrowup"]) dy -= 1;
+      if (keys["s"] || keys["arrowdown"]) dy += 1;
+      if (keys["a"] || keys["arrowleft"]) dx -= 1;
+      if (keys["d"] || keys["arrowright"]) dx += 1;
+
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        state.player.x += (dx / len) * state.player.speed * dt;
+        state.player.y += (dy / len) * state.player.speed * dt;
+        state.player.x = Math.max(24, Math.min(canvas.width - 24, state.player.x));
+        state.player.y = Math.max(24, Math.min(canvas.height - 24, state.player.y));
+      }
+
+      state.flightTime += dt;
+      if (state.flightTime >= state.maxFlightTime) {
+        state.won = true;
+        state.statusMsg = "Destination Reached! Flight Complete!";
+      }
+
+      if (state.iceOnWing) {
+        state.hull -= 3.2 * dt;
+      }
+
+      state.passengers.forEach(p => {
+        p.anger = Math.min(100, p.anger + 5.5 * dt);
+        if (p.anger >= 100 && !p.angryMode) {
+          p.angryMode = true;
+        }
+        if (p.angryMode) {
+          state.hull -= 1.2 * dt;
+        }
+      });
+
+      state.eventTimer += dt;
+      if (state.eventTimer >= 8
